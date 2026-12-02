@@ -12,6 +12,7 @@ import {
   UPSTREAM_PER_HOUR,
   canonicalize,
   handleGithubProxy,
+  upstreamBudget,
 } from "../src/github-proxy.js";
 
 const BASE = "https://status-api.emoexai.com/github";
@@ -219,6 +220,47 @@ test("spent upstream budget serves stale or 503 without calling GitHub", async (
   assert.equal(deps.fetch.calls.length, 0);
 });
 
+test("a 200 whose body fails mid-download falls back to stale or 503", async () => {
+  const broken = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("[{"));
+          controller.error(new Error("connection reset"));
+        },
+      }),
+      { status: 200 }
+    );
+
+  const cold = setup({ responder: broken });
+  const coldRes = await cold.call("/repos/EmoexAI/status/issues/3");
+  assert.equal(coldRes.status, 503);
+
+  let fail = false;
+  const { deps, call } = setup({ responder: (...a) => (fail ? broken(...a) : ok()()) });
+  await call("/repos/EmoexAI/status/issues/3");
+  fail = true;
+  deps.clock += FRESH_MS + 1;
+  const stale = await call("/repos/EmoexAI/status/issues/3");
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get("x-proxy-cache"), "STALE");
+});
+
+/* ------------------------------ budget ------------------------------ */
+
+const fakeDB = (first) => ({ prepare: () => ({ bind: () => ({ first }) }) });
+
+test("upstream budget allows up to the limit and fails closed", async () => {
+  assert.equal(await upstreamBudget({ DB: fakeDB(async () => ({ count: 1 })) }), true);
+  assert.equal(await upstreamBudget({ DB: fakeDB(async () => ({ count: UPSTREAM_PER_HOUR })) }), true);
+  assert.equal(await upstreamBudget({ DB: fakeDB(async () => ({ count: UPSTREAM_PER_HOUR + 1 })) }), false);
+  assert.equal(await upstreamBudget({ DB: fakeDB(async () => null) }), false);
+  assert.equal(
+    await upstreamBudget({ DB: fakeDB(async () => { throw new Error("D1 quota exceeded"); }) }),
+    false
+  );
+});
+
 /* ------------------------- through the router ----------------------- */
 
 test("router: /github goes to the proxy with CORS, and the budget uses D1", async (t) => {
@@ -258,5 +300,46 @@ test("router: /github goes to the proxy with CORS, and the budget uses D1", asyn
 
   const miss = await worker.fetch(new Request(BASE + "/rate_limit"), env);
   assert.equal(miss.status, 404);
+  assert.equal(upstream.calls.length, 1);
+});
+
+test("router: a broken D1 never lets a request reach GitHub", async (t) => {
+  const cache = fakeCache();
+  const upstream = fakeFetch(ok());
+  const realFetch = globalThis.fetch;
+  globalThis.caches = { default: cache };
+  globalThis.fetch = upstream;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    delete globalThis.caches;
+  });
+
+  let dbUp = true;
+  const DB = fakeDB(async () => {
+    if (!dbUp) throw new Error("D1 unavailable");
+    return { count: 1 };
+  });
+  const env = { ...ENV, DB };
+  const path = "/repos/EmoexAI/status/issues?state=open";
+
+  dbUp = false;
+  const cold = await worker.fetch(new Request(BASE + "/repos/EmoexAI/status/issues/5"), env);
+  assert.equal(cold.status, 503);
+  assert.equal(upstream.calls.length, 0);
+
+  dbUp = true;
+  assert.equal((await worker.fetch(new Request(BASE + path), env)).status, 200);
+  assert.equal(upstream.calls.length, 1);
+
+  // Age the cached entry past the fresh window, then lose D1.
+  for (const [key, response] of cache.store) {
+    const headers = new Headers(response.headers);
+    headers.set("x-fetched-at", String(Date.now() - FRESH_MS - 1));
+    cache.store.set(key, new Response(await response.clone().text(), { status: response.status, headers }));
+  }
+  dbUp = false;
+  const stale = await worker.fetch(new Request(BASE + path), env);
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get("x-proxy-cache"), "STALE");
   assert.equal(upstream.calls.length, 1);
 });

@@ -287,7 +287,8 @@ with the worker's own token and an edge cache in front. Code:
   kept for 24 hours so an upstream failure is answered with old data
   (`x-proxy-cache: HIT | MISS | STALE`). GitHub 404s are cached too.
 - **Upstream budget.** At most 1000 GitHub calls per hour across the worker
-  (D1 key `gh:upstream`); past that, stale data or 503.
+  (D1 key `gh:upstream`); past that, stale data or 503. Unlike the subscribe
+  limiter this one fails closed: if D1 cannot be read, no GitHub call is made.
 - **Never forwarded:** the visitor's `Authorization` header (browsers that
   once stored a PAT still send it) and GitHub's own error bodies. Upptime
   turns "rate limit exceeded" into the PAT page and "Bad credentials" into

@@ -39,7 +39,7 @@
  */
 
 import { createMailer } from "./mailer.js";
-import { GITHUB_PREFIX, UPSTREAM_PER_HOUR, handleGithubProxy } from "./github-proxy.js";
+import { GITHUB_PREFIX, handleGithubProxy, upstreamBudget } from "./github-proxy.js";
 
 // Deliberately loose: the authoritative check is whether the confirmation
 // mail actually arrives. This only rejects input that cannot be an address.
@@ -80,7 +80,7 @@ async function route(request, env, url) {
   if (path === GITHUB_PREFIX || path.startsWith(GITHUB_PREFIX + "/")) {
     return handleGithubProxy(request, env, url, {
       cache: caches.default,
-      budget: () => rateLimit(env, "gh:upstream", UPSTREAM_PER_HOUR, 3600),
+      budget: () => upstreamBudget(env),
     });
   }
   const mailer = createMailer(env);

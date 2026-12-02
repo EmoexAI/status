@@ -160,6 +160,7 @@ export async function handleGithubProxy(request, env, url, deps) {
   if (!(await budget())) return fallback("hourly upstream budget spent");
 
   let upstream;
+  let body;
   try {
     upstream = await fetchImpl(UPSTREAM + target, {
       headers: {
@@ -170,6 +171,9 @@ export async function handleGithubProxy(request, env, url, deps) {
       },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
+    // The body read stays inside the guard: headers can arrive and the
+    // stream (or the timeout) can still fail while downloading.
+    if (upstream.status === 200) body = await upstream.text();
   } catch (error) {
     return fallback(`upstream fetch failed (${error && error.name})`);
   }
@@ -179,7 +183,7 @@ export async function handleGithubProxy(request, env, url, deps) {
   if (upstream.status !== 200 && upstream.status !== 404) {
     return fallback(`upstream status ${upstream.status}`);
   }
-  const body = upstream.status === 200 ? await upstream.text() : JSON.stringify(NOT_FOUND);
+  if (upstream.status === 404) body = JSON.stringify(NOT_FOUND);
 
   const stored = new Response(body, {
     status: upstream.status,
@@ -195,6 +199,32 @@ export async function handleGithubProxy(request, env, url, deps) {
     console.error("github proxy: cache write failed", String(error));
   }
   return fromCache(stored, "MISS");
+}
+
+/**
+ * Hourly fixed-window counter for calls to GitHub, in the same D1 table as
+ * the subscribe limiter. Unlike that one it fails CLOSED: if the counter
+ * cannot be read, the ceiling cannot be enforced, so no upstream call is made
+ * and the caller gets stale data or a 503.
+ */
+export async function upstreamBudget(env, limit = UPSTREAM_PER_HOUR, windowSeconds = 3600) {
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = now - (now % windowSeconds);
+  try {
+    const row = await env.DB.prepare(
+      "INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1) " +
+        "ON CONFLICT(key) DO UPDATE SET " +
+        "count = CASE WHEN rate_limits.window_start = ?2 THEN rate_limits.count + 1 ELSE 1 END, " +
+        "window_start = ?2 " +
+        "RETURNING count"
+    )
+      .bind("gh:upstream", windowStart)
+      .first();
+    return Boolean(row && typeof row.count === "number" && row.count <= limit);
+  } catch (error) {
+    console.error("github proxy: upstream budget unavailable, failing closed", String(error));
+    return false;
+  }
 }
 
 function fromCache(response, state) {
