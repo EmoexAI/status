@@ -34,9 +34,12 @@
  *   POST   /api/unsubscribe?token=...        → RFC 8058 one-click (mail clients)
  *   GET    /api/unsubscribe?token=...        → 303 to the status page, no mutation
  *   POST   /api/notify        (Bearer auth)  → fan-out to confirmed subscribers
+ *   GET    /github/...                       → cached read-only GitHub API proxy
+ *                                              for the status page (github-proxy.js)
  */
 
 import { createMailer } from "./mailer.js";
+import { GITHUB_PREFIX, handleGithubProxy, upstreamBudget } from "./github-proxy.js";
 
 // Deliberately loose: the authoritative check is whether the confirmation
 // mail actually arrives. This only rejects input that cannot be an address.
@@ -74,6 +77,12 @@ export default {
 
 async function route(request, env, url) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (path === GITHUB_PREFIX || path.startsWith(GITHUB_PREFIX + "/")) {
+    return handleGithubProxy(request, env, url, {
+      cache: caches.default,
+      budget: () => upstreamBudget(env),
+    });
+  }
   const mailer = createMailer(env);
 
   if (request.method === "GET" && (path === "/api/health" || path === "/")) {

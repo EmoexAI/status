@@ -260,12 +260,51 @@ Revisit if this starts changing often.
 | `POST /api/unsubscribe?token=` | query | RFC 8058 one-click, for mail clients                |
 | `GET  /api/unsubscribe`      | —      | 303 to the status page. **Mutates nothing**          |
 | `POST /api/notify`           | Bearer | Fan-out to confirmed subscribers                     |
+| `GET  /github/...`           | —      | Cached read-only GitHub API proxy (see below)        |
 
 `/api/notify` payload:
 
 ```json
 { "action": "opened", "number": 42, "title": "🛑 API is down", "url": "https://github.com/EmoexAI/status/issues/42" }
 ```
+
+## GitHub API proxy
+
+The status page (Upptime and `assets/status.js`) reads incidents from the
+GitHub API. Called from the visitor's browser, that shares GitHub's
+unauthenticated limit of 60 requests/hour per IP, and once it runs out
+Upptime sends the visitor to a page asking for a personal access token.
+`/github/*` lets the page read the same data through this worker instead,
+with the worker's own token and an edge cache in front. Code:
+`src/github-proxy.js`.
+
+- **Allow-list only.** `GET /github/repos/EmoexAI/status/` + `issues`,
+  `issues/{n}`, `issues/{n}/comments`, `commits?path=history/{slug}.yml`.
+  Query parameters are rebuilt from an allow-list in a fixed order, so extra
+  parameters neither reach GitHub nor create new cache entries. Anything else
+  is a 404.
+- **Cache.** Cloudflare Cache API (per data centre). Fresh for 5 minutes;
+  kept for 24 hours so an upstream failure is answered with old data
+  (`x-proxy-cache: HIT | MISS | STALE`). GitHub 404s are cached too.
+- **Upstream budget.** At most 1000 GitHub calls per hour across the worker
+  (D1 key `gh:upstream`); past that, stale data or 503. Unlike the subscribe
+  limiter this one fails closed: if D1 cannot be read, no GitHub call is made.
+- **Never forwarded:** the visitor's `Authorization` header (browsers that
+  once stored a PAT still send it) and GitHub's own error bodies. Upptime
+  turns "rate limit exceeded" into the PAT page and "Bad credentials" into
+  `/error`, so failures are a neutral 503 instead.
+- **Token:** secret `GITHUB_READ_TOKEN`. A fine-grained token with
+  *Public repositories (read-only)* access and no permissions is enough —
+  `status` is public — and gives 5000 requests/hour. Without it `/github/*`
+  answers 503 and never calls GitHub anonymously, so the worker can be
+  deployed before the secret exists.
+
+  ```bash
+  npx wrangler secret put GITHUB_READ_TOKEN
+  ```
+
+  When the token expires, the page keeps showing cached data for up to 24
+  hours, then incident lists fail. Rotate before the expiry date.
 
 ## Where the user-visible pages live
 

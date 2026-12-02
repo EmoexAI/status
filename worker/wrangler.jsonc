@@ -64,4 +64,7 @@
   //   GMAIL_USER           — info@emoexai.com
   //   GMAIL_APP_PASSWORD   — the 16-character App Password for that account
   //                          (same kind EmoEx-Task uses). Spaces are stripped.
+  //   GITHUB_READ_TOKEN    — read-only GitHub token for the /github/* proxy
+  //                          (fine-grained, public repositories read-only);
+  //                          without it the proxy answers 503
 }
