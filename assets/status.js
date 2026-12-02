@@ -3,7 +3,9 @@
   "use strict";
   var DAY = 86400000;
   var RAW = "https://raw.githubusercontent.com/EmoexAI/status/master/history/";
-  var ISSUES = "https://api.github.com/repos/EmoexAI/status/issues";
+  // Read through our cached proxy (worker/src/github-proxy.js), never
+  // api.github.com: browsers sharing one IP exhaust GitHub's anonymous limit.
+  var ISSUES = "https://status-api.emoexai.com/github/repos/EmoexAI/status/issues";
 
   function parseHistory(text) {
     function field(name) {
@@ -80,6 +82,15 @@
   }
   if (window.__emoexStatus) return;
   window.__emoexStatus = true;
+
+  // GitHub API calls now go through our proxy with its own token, so the page
+  // never needs a visitor's personal access token. Drop any one stored by the
+  // old Upptime form, and send stale links to that form back home.
+  try { localStorage.removeItem("personal-access-token"); } catch (_) {}
+  if (/^\/rate-limit-exceeded\/?$/.test(location.pathname)) {
+    location.replace("/");
+    return;
+  }
 
   function node(tag, cls, text) {
     var el = document.createElement(tag);

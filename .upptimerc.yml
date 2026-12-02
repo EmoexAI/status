@@ -29,6 +29,10 @@ status-website:
   name: EmoEx Status
   introTitle: "System status"
   introMessage: "Availability, response times, and incident reports for EmoEx services."
+  # Upptime reads incidents from the GitHub API in the visitor's browser.
+  # Point it at our cached read-only proxy (worker/src/github-proxy.js) so
+  # visitors never hit GitHub's 60/hour anonymous limit or the PAT page.
+  apiBaseUrl: https://status-api.emoexai.com/github
   navbar:
     - title: EmoEx
       href: https://emoexai.com
@@ -37,7 +41,7 @@ status-website:
   # Supported Upptime hooks. The site workflow copies assets to the export root.
   # Versioned URLs prevent a cached asset from outliving this configuration.
   scripts:
-    - src: /status.js?v=1
+    - src: /status.js?v=2
       async: true
   css: |
     /* Ant Design's restrained surfaces and 8px spacing rhythm, without a second UI runtime.

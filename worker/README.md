@@ -206,10 +206,12 @@ Then set on the GitHub repo:
 | Variable | `MAILLIST_ENDPOINT`        | `https://status-api.emoexai.com`   |
 | Variable | `CLOUDFLARE_ACCOUNT_ID`    | `fe29207a28d7267afdc23baf5773e0f8` |
 | Secret   | `MAILLIST_NOTIFY_SECRET`   | same value as `NOTIFY_SECRET`      |
-| Secret   | `CLOUDFLARE_API_TOKEN`     | *deliberately unset* — see below   |
+| Secret   | `CLOUDFLARE_API_TOKEN`     | Cloudflare token for deploys       |
 
 `.github/workflows/maillist-deploy.yml` redeploys on every push to `worker/**`
 and skips (rather than fails) while the Cloudflare credentials are unset.
+Both are set (since 2026-08-30), so **merging a change under `worker/` to
+`master` deploys it** — there is no separate manual step.
 
 ### ⚠️ Deploy order: static site first, then the Worker
 
@@ -223,7 +225,8 @@ preference:
    `https://status.emoexai.com/#subscription=confirm&token=<64 hex>` and
    confirm the card renders and the URL is scrubbed. (Any 64-hex string will
    do; an unknown token is a clean 404 from the API and mutates nothing.)
-2. **Then deploy the Worker** with `npm run deploy`.
+2. **Then deploy the Worker** — merge its change to `master` (CI deploys it),
+   or `npm run deploy` from a workstation.
 
 Backwards, there is a window where the worker mails links to
 `status.emoexai.com/#subscription=…` and the live page does not yet know what
@@ -242,11 +245,10 @@ with its own HTML page, exactly as it does today. After step 2 the same links
 hit the new `GET` handlers and redirect to a status page that by then
 understands the fragment. Neither window has a broken link in it.
 
-`CLOUDFLARE_API_TOKEN` is intentionally **not** stored in GitHub: the token
-carries DNS:Edit and Workers:Edit on the whole zone, and keeping a credential
-of that blast radius in CI costs more than the automation saves for a worker
-that changes this rarely. Deploy from a workstation with `npm run deploy`.
-Revisit if this starts changing often.
+`CLOUDFLARE_API_TOKEN` was at first deliberately kept out of GitHub, because
+a Cloudflare token with zone-wide edit rights is a large credential to hold
+in CI. It has been stored as a repo secret since 2026-08-30, so CI deploys on
+merge. Keep that token scoped as narrowly as the deploy allows.
 
 ## API
 

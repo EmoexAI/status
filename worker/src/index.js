@@ -622,7 +622,9 @@ function corsHeaders(env, origin) {
 
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "content-type, authorization",
+    // user-agent: Octokit (Upptime, reading /github/*) always sets it, and
+    // Firefox sends it, so its preflight asks for it. Chrome drops it.
+    "Access-Control-Allow-Headers": "content-type, authorization, user-agent",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
