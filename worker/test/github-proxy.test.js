@@ -169,14 +169,19 @@ test("a visitor's Authorization header is never forwarded", async () => {
   assert.ok(!sent.includes("visitor-pat"));
 });
 
-test("GitHub 404 is cached and answered with a neutral body", async () => {
-  const { deps, call } = setup({ responder: () => new Response('{"message":"Not Found"}', { status: 404 }) });
-  assert.equal((await call("/repos/EmoexAI/status/issues/999")).status, 404);
-  const again = await call("/repos/EmoexAI/status/issues/999");
-  assert.equal(again.status, 404);
-  assert.equal(again.headers.get("x-proxy-cache"), "HIT");
-  assert.equal(deps.fetch.calls.length, 1);
-});
+for (const upstreamStatus of [404, 410]) {
+  test(`GitHub ${upstreamStatus} is cached and answered as a neutral 404`, async () => {
+    const { deps, call } = setup({
+      responder: () => new Response('{"message":"This issue was deleted"}', { status: upstreamStatus }),
+    });
+    assert.equal((await call("/repos/EmoexAI/status/issues/999")).status, 404);
+    const again = await call("/repos/EmoexAI/status/issues/999");
+    assert.equal(again.status, 404);
+    assert.equal(again.headers.get("x-proxy-cache"), "HIT");
+    assert.deepEqual(await again.json(), { message: "Not Found" });
+    assert.equal(deps.fetch.calls.length, 1);
+  });
+}
 
 /* --------------------------- failure modes -------------------------- */
 

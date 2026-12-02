@@ -178,15 +178,18 @@ export async function handleGithubProxy(request, env, url, deps) {
     return fallback(`upstream fetch failed (${error && error.name})`);
   }
 
-  // 404 is a real answer (no such issue) and is cached like a 200, so
-  // walking issue numbers does not hit GitHub every time.
-  if (upstream.status !== 200 && upstream.status !== 404) {
+  // 404 (no such issue) and 410 (deleted issue) are real answers. Both are
+  // cached as a neutral 404, so walking issue numbers does not hit GitHub
+  // every time.
+  if (upstream.status === 404 || upstream.status === 410) {
+    body = JSON.stringify(NOT_FOUND);
+  } else if (upstream.status !== 200) {
     return fallback(`upstream status ${upstream.status}`);
   }
-  if (upstream.status === 404) body = JSON.stringify(NOT_FOUND);
+  const status = upstream.status === 200 ? 200 : 404;
 
   const stored = new Response(body, {
-    status: upstream.status,
+    status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": `public, max-age=${STALE_S}`,
