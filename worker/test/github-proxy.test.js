@@ -348,3 +348,21 @@ test("router: a broken D1 never lets a request reach GitHub", async (t) => {
   assert.equal(stale.headers.get("x-proxy-cache"), "STALE");
   assert.equal(upstream.calls.length, 1);
 });
+
+test("router: CORS preflight allows the user-agent header Octokit sets", async () => {
+  const res = await worker.fetch(
+    new Request(BASE + "/repos/EmoexAI/status/issues", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://status.emoexai.com",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "user-agent",
+      },
+    }),
+    { ALLOWED_ORIGINS: "https://status.emoexai.com" }
+  );
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("access-control-allow-origin"), "https://status.emoexai.com");
+  const allowed = res.headers.get("access-control-allow-headers").split(",").map((h) => h.trim());
+  assert.ok(allowed.includes("user-agent"));
+});
